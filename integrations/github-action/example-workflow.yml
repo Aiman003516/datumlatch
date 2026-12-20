@@ -1,0 +1,20 @@
+name: DatumLatch Contract Gate
+on: [pull_request]
+jobs:
+  contract-gate:
+    runs-on: ubuntu-latest
+    permissions: { security-events: write, contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Aiman003516/datumlatch/integrations/github-action@v0.4.0
+        id: datumlatch
+        with:
+          sarif-out: datumlatch.sarif
+          evidence-out: datumlatch-evidence
+          sbom-out: workspace.spdx.json
+        continue-on-error: true
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always() && hashFiles('datumlatch.sarif') != ''
+        with: { sarif_file: datumlatch.sarif }
+      - if: steps.datumlatch.outcome == 'failure'
+        run: exit 1

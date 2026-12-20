@@ -1,0 +1,60 @@
+name: Release Container & SPDX SBOM
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract clean version & lowercase owner
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          fi
+          echo "ver=${VER}" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & Push linux/amd64 container
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/datumlatch:${{ steps.meta.outputs.ver }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/datumlatch:latest
+
+      - name: Generate full OCI SPDX 2.3 SBOM via Syft
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ steps.meta.outputs.owner }}/datumlatch:${{ steps.meta.outputs.ver }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: datumlatch-${{ steps.meta.outputs.ver }}.spdx.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: datumlatch-spdx-sbom
+          path: datumlatch-${{ steps.meta.outputs.ver }}.spdx.json

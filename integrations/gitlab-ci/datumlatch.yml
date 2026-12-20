@@ -1,0 +1,53 @@
+# Pre-built air-gapped Apache-2.0 image usage in .gitlab-ci.yml:
+# include:
+#   - local: 'integrations/gitlab-ci/datumlatch.yml'
+# Note: GitLab drops `artifacts:reports:sarif` when the producing job fails non-zero.
+# Therefore this template emits SARIF cleanly with `--no-fail-on-blocking`, then runs a
+# blocking exit-code check, or uses `--format json` in a dedicated gate.
+
+datumlatch_contract_gate:
+  stage: test
+  image:
+    name: ghcr.io/aiman003516/datumlatch:0.4.0
+    entrypoint: [""]
+  variables:
+    DATUMLATCH_TARGET: "."
+    DATUMLATCH_SARIF_OUT: "datumlatch.sarif"
+    DATUMLATCH_EVIDENCE_DIR: "datumlatch-evidence"
+    DATUMLATCH_SBOM_OUT: "workspace.spdx.json"
+  script:
+    - >
+      datumlatch scan "$DATUMLATCH_TARGET"
+      --sarif-out "$DATUMLATCH_SARIF_OUT"
+      --evidence-out "$DATUMLATCH_EVIDENCE_DIR"
+      --commit-sha "$CI_COMMIT_SHA"
+      --no-fail-on-blocking
+    - >
+      datumlatch sbom "$DATUMLATCH_TARGET"
+      --out "$DATUMLATCH_SBOM_OUT"
+      --commit-sha "$CI_COMMIT_SHA"
+  artifacts:
+    when: always
+    paths:
+      - datumlatch.sarif
+      - datumlatch-evidence/
+      - workspace.spdx.json
+    reports:
+      sarif: datumlatch.sarif
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+datumlatch_blocking_assert:
+  stage: test
+  needs: ["datumlatch_contract_gate"]
+  image:
+    name: ghcr.io/aiman003516/datumlatch:0.4.0
+    entrypoint: [""]
+  script:
+    - >
+      datumlatch scan "${DATUMLATCH_TARGET:-.}"
+      --commit-sha "$CI_COMMIT_SHA"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

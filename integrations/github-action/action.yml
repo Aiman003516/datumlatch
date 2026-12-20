@@ -1,0 +1,68 @@
+name: 'DatumLatch Contract Gate'
+description: 'Open-source offline ROS 2 DDS QoS, Launch/YAML, URDF, Migration contract verification & SARIF/SPDX evidence pack'
+inputs:
+  target:
+    description: 'Workspace or package path to scan (relative to repository root)'
+    required: false
+    default: '.'
+  sarif-out:
+    description: 'Optional output path for SARIF 2.1.0 file (relative to workspace)'
+    required: false
+    default: 'datumlatch.sarif'
+  evidence-out:
+    description: 'Optional directory for SHA-256 verification evidence pack (relative to workspace)'
+    required: false
+    default: 'datumlatch-evidence'
+  sbom-out:
+    description: 'Optional SPDX 2.3 workspace SBOM output path (relative to workspace)'
+    required: false
+    default: ''
+  image:
+    description: 'Air-gapped container image tag'
+    required: false
+    default: 'ghcr.io/aiman003516/datumlatch:0.4.0'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run DatumLatch Container Gate
+      shell: bash
+      env:
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_SARIF_OUT: ${{ inputs.sarif-out }}
+        INPUT_EVIDENCE_OUT: ${{ inputs.evidence-out }}
+        INPUT_SBOM_OUT: ${{ inputs.sbom-out }}
+        INPUT_IMAGE: ${{ inputs.image }}
+      run: |
+        out_dir="${RUNNER_TEMP}/datumlatch-out"
+        mkdir -p "${out_dir}"
+        docker_args=(--rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid --cap-drop=ALL --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" -v "${{ github.workspace }}:/workspace:ro" -v "${out_dir}:/out:rw")
+        scan_args=(scan "/workspace/${INPUT_TARGET}" --commit-sha "${{ github.sha }}")
+
+        if [ -n "${INPUT_SARIF_OUT}" ]; then
+          scan_args+=(--sarif-out "/out/datumlatch.sarif")
+        fi
+        if [ -n "${INPUT_EVIDENCE_OUT}" ]; then
+          scan_args+=(--evidence-out "/out/evidence")
+        fi
+
+        set +e
+        docker run "${docker_args[@]}" "${INPUT_IMAGE}" "${scan_args[@]}"
+        gate_rc=$?
+        set -e
+
+        if [ -n "${INPUT_SARIF_OUT}" ] && [ -f "${out_dir}/datumlatch.sarif" ]; then
+          mkdir -p "$(dirname "${{ github.workspace }}/${INPUT_SARIF_OUT}")"
+          cp "${out_dir}/datumlatch.sarif" "${{ github.workspace }}/${INPUT_SARIF_OUT}"
+        fi
+        if [ -n "${INPUT_EVIDENCE_OUT}" ] && [ -d "${out_dir}/evidence" ]; then
+          mkdir -p "${{ github.workspace }}/${INPUT_EVIDENCE_OUT}"
+          cp -r "${out_dir}/evidence/." "${{ github.workspace }}/${INPUT_EVIDENCE_OUT}/"
+        fi
+        if [ -n "${INPUT_SBOM_OUT}" ]; then
+          docker run "${docker_args[@]}" "${INPUT_IMAGE}" sbom "/workspace/${INPUT_TARGET}" --out "/out/workspace.spdx.json" --commit-sha "${{ github.sha }}"
+          mkdir -p "$(dirname "${{ github.workspace }}/${INPUT_SBOM_OUT}")"
+          cp "${out_dir}/workspace.spdx.json" "${{ github.workspace }}/${INPUT_SBOM_OUT}"
+        fi
+
+        exit "${gate_rc}"

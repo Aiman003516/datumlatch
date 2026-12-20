@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "datumlatch"
+version = "0.4.0"
+description = "Open-source deterministic ROS 2 system-contract verifier (DDS QoS, Launch/YAML, URDF/Xacro, ros2_control, Humble->Jazzy/Lyrical migration, SARIF 2.1.0 & SPDX 2.3 SBOM)."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Aiman Alshalfi", email = "support@datumlatch.dev" }]
+requires-python = ">=3.10"
+dependencies = [
+    "typer>=0.12.0",
+    "rich>=13.0.0",
+    "PyYAML>=6.0",
+    "tree-sitter>=0.23.0",
+    "tree-sitter-cpp>=0.23.0",
+    "tomli>=2.0.1; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[project.urls]
+Homepage = "https://datumlatch.dev"
+Repository = "https://github.com/Aiman003516/datumlatch"
+
+[project.scripts]
+datumlatch = "datumlatch.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["datumlatch*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
